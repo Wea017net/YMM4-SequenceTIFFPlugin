@@ -15,6 +15,9 @@ internal static class SequenceTiffItemCoordinator
     public static int GetFrame(object owner)
         => (int?)FindProperty(owner, "Frame", typeof(int), writable: false)?.GetValue(owner) ?? 0;
 
+    public static int GetLength(object owner)
+        => (int?)FindProperty(owner, "Length", typeof(int), writable: false)?.GetValue(owner) ?? 0;
+
     public static TimeSpan GetContentOffset(object owner)
         => (TimeSpan?)FindProperty(owner, "ContentOffset", typeof(TimeSpan), writable: false)?.GetValue(owner)
             ?? TimeSpan.Zero;
