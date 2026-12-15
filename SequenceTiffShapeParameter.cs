@@ -53,13 +53,9 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
     public string FirstFile
     {
         get => firstFile;
-        set
-        {
-            var normalizedValue = value ?? string.Empty;
-            var wasEmpty = string.IsNullOrWhiteSpace(firstFile);
-            if (Set(ref firstFile, normalizedValue))
-                OnFileSelectionCommitted(wasEmpty);
-        }
+        // アイテムの長さとContentOffsetの更新は、ファイル選択UIで選び終えたときに
+        // SequenceTiffFileSelectorAttributeから行います。Undo/Redoでは値を戻すだけにします。
+        set => Set(ref firstFile, value ?? string.Empty);
     }
 
     [Display(
