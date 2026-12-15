@@ -317,6 +317,18 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
         if (sender is null || synchronizingFromOwner)
             return;
 
+        // 図形の種類を変えた後は、このパラメータはもうアイテムのものではないため何もしません。
+        // Undoで元の種類に戻ると同じインスタンスが戻ってくるため、購読は続けておきます。
+        if (!SequenceTiffItemCoordinator.IsCurrentShapeParameter(sender, this))
+            return;
+
+        if (e.PropertyName == "ShapeParameter")
+        {
+            // 外れていた間にアイテムが変わっている可能性があるため、今の状態を基準にし直します。
+            CaptureOwnerState(sender);
+            return;
+        }
+
         if (string.IsNullOrEmpty(e.PropertyName))
         {
             // どの値が変わったか分からないため、左端の移動は追跡せずに現在の状態を基準にします。
@@ -465,7 +477,9 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
 
     private bool TryGetOwner(out object owner)
     {
-        if (ownerReference?.TryGetTarget(out var target) == true)
+        // 図形の種類を変えた後の古いパラメータからは、アイテムの値を読み書きしません。
+        if (ownerReference?.TryGetTarget(out var target) == true
+            && SequenceTiffItemCoordinator.IsCurrentShapeParameter(target, this))
         {
             owner = target;
             return true;
