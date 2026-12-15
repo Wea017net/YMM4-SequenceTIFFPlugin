@@ -89,6 +89,49 @@ Run("ループ終了フレームを有効範囲へ補正", () =>
     Equal(10, SequenceFrameMapper.GetLoopEndFrame(10, 1, 99));
 });
 
+Run("左端の移動で0へ丸められたContentOffsetを復元", () =>
+{
+    // 100枚、30fps。左端を15フレーム動かしたときの再生開始位置。
+    Equal(1, RestoredStartAfterHeadMove(1, -15, 30, 30));
+    Equal(16, RestoredStartAfterHeadMove(1, 15, 30, 30));
+    Equal(15, RestoredStartAfterHeadMove(30, -15, 30, 30));
+    Equal(45, RestoredStartAfterHeadMove(30, 15, 30, 30));
+
+    // 素材の先頭より前まで伸ばした場合は、開始位置1のContentOffsetにそろえる。
+    var offset = SequenceTimelineMath.GetContentOffset(1, 100, 30);
+    Equal<TimeSpan?>(offset, SequenceTimelineMath.RestoreClampedContentOffset(
+        offset, TimeSpan.Zero, 100, 85, 30, 100, 30));
+});
+
+Run("丸められていないContentOffsetは補正しない", () =>
+{
+    var offset = SequenceTimelineMath.GetContentOffset(30, 100, 30);
+    Equal<TimeSpan?>(null, SequenceTimelineMath.RestoreClampedContentOffset(
+        offset, offset + TimeSpan.FromSeconds(0.5), 100, 115, 30, 100, 30));
+    Equal<TimeSpan?>(null, SequenceTimelineMath.RestoreClampedContentOffset(
+        offset, TimeSpan.Zero, 100, 100, 30, 100, 30));
+    Equal<TimeSpan?>(null, SequenceTimelineMath.RestoreClampedContentOffset(
+        TimeSpan.FromSeconds(1), TimeSpan.Zero, 100, 85, 30, 100, 30));
+});
+
+Run("左端を1フレームずつ動かしても連番の位置を保つ", () =>
+{
+    // タイムライン60fps、連番30fpsでは、1フレームの移動は連番の半フレームになる。
+    var offset = SequenceTimelineMath.GetContentOffset(30, 100, 30);
+    offset = SimulateHeadMove(offset, 100, 101, 60, 100, 30);
+    Equal(30, SequenceTimelineMath.GetPlaybackStart(offset, 100, 30));
+    offset = SimulateHeadMove(offset, 101, 102, 60, 100, 30);
+    Equal(31, SequenceTimelineMath.GetPlaybackStart(offset, 100, 30));
+});
+
+Run("ループ範囲へ戻すときにContentOffsetを連番のフレーム単位でずらす", () =>
+{
+    var offset = SequenceTimelineMath.GetContentOffset(80, 100, 30);
+    Equal(30, SequenceTimelineMath.GetPlaybackStart(
+        SequenceTimelineMath.ShiftContentOffset(offset, -50, 30), 100, 30));
+    Equal(offset, SequenceTimelineMath.ShiftContentOffset(offset, 0, 30));
+});
+
 Run("YMM4対応8言語のリソースを切り替え", () =>
 {
     var expectedNames = new Dictionary<string, string>
@@ -129,8 +172,37 @@ if (failures.Count > 0)
     return 1;
 }
 
-Console.WriteLine("10 smoke tests passed.");
+Console.WriteLine("14 smoke tests passed.");
 return 0;
+
+// YMM4のTimeline.ChangeItemsStartと同じく、ContentOffsetを0未満にせず左端を動かし、プラグインの補正を適用します。
+static TimeSpan SimulateHeadMove(
+    TimeSpan offset,
+    int fromFrame,
+    int toFrame,
+    int timelineFrameRate,
+    int fileCount,
+    int sequenceFrameRate)
+{
+    var delta = SequenceTimelineMath.FrameToTime(toFrame, timelineFrameRate)
+        - SequenceTimelineMath.FrameToTime(fromFrame, timelineFrameRate);
+    var clamped = TimeSpan.Zero <= offset + delta ? offset + delta : TimeSpan.Zero;
+    return SequenceTimelineMath.RestoreClampedContentOffset(
+        offset,
+        clamped,
+        fromFrame,
+        toFrame,
+        timelineFrameRate,
+        fileCount,
+        sequenceFrameRate) ?? clamped;
+}
+
+static int RestoredStartAfterHeadMove(int playbackStart, int headMoveFrames, int timelineFrameRate, int sequenceFrameRate)
+{
+    var offset = SequenceTimelineMath.GetContentOffset(playbackStart, 100, sequenceFrameRate);
+    var restored = SimulateHeadMove(offset, 100, 100 + headMoveFrames, timelineFrameRate, 100, sequenceFrameRate);
+    return SequenceTimelineMath.GetPlaybackStart(restored, 100, sequenceFrameRate);
+}
 
 void Run(string name, Action test)
 {

@@ -26,6 +26,13 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
     private WeakReference<object>? ownerReference;
     private INotifyPropertyChanged? notifyingOwner;
 
+    // YMM4が左端の移動でContentOffsetを0へ丸めたことを検出するため、直前に観測したアイテムの状態です。
+    private int observedFrame;
+    private int observedLength;
+    private TimeSpan observedContentOffset;
+    private int pendingHeadMoveFrames;
+    private int confirmedHeadMoveFrames;
+
     public SequenceTiffShapeParameter(SharedDataStore? sharedData)
         : base(sharedData)
     {
@@ -220,6 +227,7 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
 
         if (ownerReference?.TryGetTarget(out var oldOwner) == true && ReferenceEquals(oldOwner, owner))
         {
+            CaptureOwnerState(owner);
             SynchronizeFromOwner();
             return;
         }
@@ -231,6 +239,8 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
         notifyingOwner = owner as INotifyPropertyChanged;
         if (notifyingOwner is not null)
             notifyingOwner.PropertyChanged += OwnerPropertyChanged;
+
+        CaptureOwnerState(owner);
 
         if (string.IsNullOrWhiteSpace(FirstFile))
         {
@@ -261,6 +271,7 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
             TimelineMetadataInitialized = false;
             TimelineAnchorFrame = SequenceTiffItemCoordinator.GetFrame(owner);
             SequenceTiffItemCoordinator.SetContentOffset(owner, TimeSpan.Zero);
+            observedContentOffset = SequenceTiffItemCoordinator.GetContentOffset(owner);
             return;
         }
 
@@ -309,11 +320,51 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
         if (sender is null || synchronizingFromOwner)
             return;
 
-        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == "Frame")
-            TimelineAnchorFrame = SequenceTiffItemCoordinator.GetFrame(sender);
-
-        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is "ContentOffset" or "ContentSeparations")
+        if (string.IsNullOrEmpty(e.PropertyName))
+        {
+            // どの値が変わったか分からないため、左端の移動は追跡せずに現在の状態を基準にします。
+            CaptureOwnerState(sender);
+            TimelineAnchorFrame = observedFrame;
             SynchronizeFromOwner();
+            return;
+        }
+
+        switch (e.PropertyName)
+        {
+            case "Frame":
+            {
+                var frame = SequenceTiffItemCoordinator.GetFrame(sender);
+                pendingHeadMoveFrames = frame - observedFrame;
+                confirmedHeadMoveFrames = 0;
+                observedFrame = frame;
+                TimelineAnchorFrame = frame;
+                break;
+            }
+            case "Length":
+            {
+                // YMM4は左端を動かすとき、Frame、Length、ContentOffsetの順に変更します。
+                // Frameが増えた分だけLengthが減った場合を左端の移動とみなします。
+                var length = SequenceTiffItemCoordinator.GetLength(sender);
+                if (pendingHeadMoveFrames != 0 && observedLength - length == pendingHeadMoveFrames)
+                    confirmedHeadMoveFrames = pendingHeadMoveFrames;
+                pendingHeadMoveFrames = 0;
+                observedLength = length;
+                break;
+            }
+            case "ContentOffset":
+            case "ContentSeparations":
+                SynchronizeFromOwner();
+                break;
+        }
+    }
+
+    private void CaptureOwnerState(object owner)
+    {
+        observedFrame = SequenceTiffItemCoordinator.GetFrame(owner);
+        observedLength = SequenceTiffItemCoordinator.GetLength(owner);
+        observedContentOffset = SequenceTiffItemCoordinator.GetContentOffset(owner);
+        pendingHeadMoveFrames = 0;
+        confirmedHeadMoveFrames = 0;
     }
 
     private void SynchronizeFromOwner()
@@ -321,22 +372,49 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
         if (!TryGetOwner(out var owner) || !TimelineMetadataInitialized)
             return;
 
+        var ownerOffset = SequenceTiffItemCoordinator.GetContentOffset(owner);
+
+        // ContentOffsetが変わった通知でだけ、直前の左端の移動を使います。
+        var headMoveFrames = 0;
+        if (ownerOffset != observedContentOffset)
+        {
+            headMoveFrames = confirmedHeadMoveFrames;
+            confirmedHeadMoveFrames = 0;
+        }
+
         var fileCount = SequenceFileResolver.Resolve(FirstFile).Count;
         if (fileCount <= 0)
+        {
+            observedContentOffset = ownerOffset;
             return;
+        }
 
-        var start = SequenceTimelineMath.GetPlaybackStart(
-            SequenceTiffItemCoordinator.GetContentOffset(owner),
-            GetContentEndFrame(fileCount),
-            FrameRate);
+        var contentEndFrame = GetContentEndFrame(fileCount);
+        var offset = ownerOffset;
+        if (headMoveFrames != 0)
+        {
+            var currentFrame = SequenceTiffItemCoordinator.GetFrame(owner);
+            offset = SequenceTimelineMath.RestoreClampedContentOffset(
+                observedContentOffset,
+                ownerOffset,
+                currentFrame - headMoveFrames,
+                currentFrame,
+                CurrentTimelineFrameRate,
+                contentEndFrame,
+                FrameRate) ?? ownerOffset;
+        }
+
+        var start = SequenceTimelineMath.GetPlaybackStart(offset, contentEndFrame, FrameRate);
 
         if (IsLooped)
         {
-            start = SequenceFrameMapper.NormalizeLoopFrame(
+            var normalizedStart = SequenceFrameMapper.NormalizeLoopFrame(
                 start,
                 fileCount,
                 LoopOriginFrame,
                 LoopEndFrame);
+            offset = SequenceTimelineMath.ShiftContentOffset(offset, normalizedStart - start, FrameRate);
+            start = normalizedStart;
         }
 
         synchronizingFromOwner = true;
@@ -344,20 +422,15 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
         {
             SetWithoutUndoRedo(ref playbackStart, start, nameof(PlaybackStart));
             TimelineAnchorFrame = SequenceTiffItemCoordinator.GetFrame(owner);
-            if (IsLooped)
-            {
-                SequenceTiffItemCoordinator.SetContentOffset(
-                    owner,
-                    SequenceTimelineMath.GetContentOffset(
-                        start,
-                        GetContentEndFrame(fileCount),
-                        FrameRate));
-            }
+            if (offset != ownerOffset)
+                SequenceTiffItemCoordinator.SetContentOffset(owner, offset);
         }
         finally
         {
             synchronizingFromOwner = false;
         }
+
+        observedContentOffset = SequenceTiffItemCoordinator.GetContentOffset(owner);
     }
 
     private void UpdateOwnerContentOffset(int? knownFileCount = null)
@@ -384,6 +457,8 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
         {
             synchronizingFromOwner = false;
         }
+
+        observedContentOffset = SequenceTiffItemCoordinator.GetContentOffset(owner);
     }
 
     private int GetContentEndFrame(int fileCount)
