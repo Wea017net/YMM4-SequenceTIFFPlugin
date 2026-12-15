@@ -22,6 +22,19 @@ internal static class SequenceTiffItemCoordinator
         => (TimeSpan?)FindProperty(owner, "ContentOffset", typeof(TimeSpan), writable: false)?.GetValue(owner)
             ?? TimeSpan.Zero;
 
+    /// <summary>
+    /// アイテムが今使っている図形のパラメータが<paramref name="parameter"/>かどうかを返します。
+    /// 図形の種類を変えると、YMM4は新しいパラメータを作ってアイテムに設定するため、古いパラメータはアイテムを操作してはいけません。
+    /// ShapeParameterを持たないアイテムでは、確かめようがないためtrueを返します。
+    /// </summary>
+    public static bool IsCurrentShapeParameter(object owner, object parameter)
+    {
+        var property = owner.GetType().GetProperty("ShapeParameter", BindingFlags.Instance | BindingFlags.Public);
+        if (property is null || !property.CanRead || property.GetIndexParameters().Length != 0)
+            return true;
+        return ReferenceEquals(property.GetValue(owner), parameter);
+    }
+
     public static void SetLength(object owner, int value)
         => FindProperty(owner, "Length", typeof(int), writable: true)?.SetValue(owner, Math.Max(1, value));
 
