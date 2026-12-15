@@ -1,5 +1,7 @@
 # 連番TIFF画像プラグイン
 
+[![.NET build and release](https://github.com/Wea017net/YMM4-SequenceTIFFPlugin/actions/workflows/dotnet.yml/badge.svg)](https://github.com/Wea017net/YMM4-SequenceTIFFPlugin/actions/workflows/dotnet.yml)
+
 「図形」アイテムに **連番TIFF画像** を追加し、連番TIFF画像およびマルチページTIFF画像を扱えるようにするプラグインです。
 
 ## 使い方
@@ -79,6 +81,12 @@ dotnet build -c Release -p:YMM4DirPath="C:\Path\To\YukkuriMovieMaker4\"
 ```powershell
 .\scripts\package.ps1 -Ymm4DirPath "C:\Path\To\YukkuriMovieMaker4\"
 ```
+
+### GitHub Actions
+
+`main`・`develop` への push と pull request のたびに、GitHub Actions でスモークテストと配布用`.ymme`の作成を行います。ビルドに使う YMM4 の DLL は、[YMM4 の GitHub リリース](https://github.com/manju-summoner/YukkuriMovieMaker4/releases)から v4.56.1.0 Lite をダウンロードして取り出します。作成した`.ymme`は、各実行の Artifacts からダウンロードできます。
+
+`v1.0.1` のように `v` で始まるタグを push すると、`.ymme`を添付したリリースの下書きを作ります。タグは `SequenceTIFFPlugin.csproj` の `Version` と一致させてください。
 
 ## 注意事項
 > [!IMPORTANT]

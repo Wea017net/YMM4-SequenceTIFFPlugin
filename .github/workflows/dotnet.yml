@@ -1,0 +1,79 @@
+name: .NET build and release
+
+on:
+  push:
+    branches: [main, develop]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # ビルド時に参照する YMM4 のバージョンです。プラグインの対象フレームワーク（.NET 10）と合う版にします。
+  YMM4_VERSION: 4.56.1.0
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache YMM4 references
+        id: ymm4-cache
+        uses: actions/cache@v4
+        with:
+          path: ymm4
+          key: ymm4-lite-${{ env.YMM4_VERSION }}-${{ hashFiles('scripts/get-ymm4-references.ps1') }}
+
+      - name: Download YMM4 references
+        if: steps.ymm4-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./scripts/get-ymm4-references.ps1 -Version $env:YMM4_VERSION -Destination ymm4
+
+      - name: Smoke tests
+        run: dotnet run --project tests/SequenceTIFFPlugin.SmokeTests.csproj -c Release
+
+      - name: Package
+        shell: pwsh
+        run: ./scripts/package.ps1 -Ymm4DirPath "$env:GITHUB_WORKSPACE\ymm4\"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SequenceTIFFPlugin
+          path: dist/*.ymme
+          if-no-files-found: error
+
+  release:
+    # v で始まるタグを push したときだけ、ビルドした .ymme を添付したリリースの下書きを作ります。
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SequenceTIFFPlugin
+          path: dist
+
+      - name: Check version
+        run: |
+          expected="dist/SequenceTIFFPlugin-${GITHUB_REF_NAME}.ymme"
+          if [ ! -f "$expected" ]; then
+            echo "::error::タグ ${GITHUB_REF_NAME} と SequenceTIFFPlugin.csproj の Version が一致しません。"
+            ls dist
+            exit 1
+          fi
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.ymme --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --generate-notes

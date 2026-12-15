@@ -9,6 +9,7 @@
 
 # 配布パッケージ作成用スクリプトは、リポジトリの言語統計から除外します。
 scripts/package.ps1 -linguist-detectable
+scripts/get-ymm4-references.ps1 -linguist-detectable
 
 *.dll binary
 *.ymme binary
