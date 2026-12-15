@@ -123,8 +123,8 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
             if (!Set(ref isLooped, value))
                 return;
 
-            if (value && !synchronizingFromOwner)
-                LoopOriginFrame = PlaybackStart;
+            // ループ開始はユーザーが指定した再生開始位置（LoopOriginFrame）のままにします。
+            // 分割で進んだPlaybackStartを使うと、後半のアイテムが分割位置からしか繰り返さなくなるためです。
             UpdateOwnerContentOffset();
         }
     }
@@ -163,6 +163,7 @@ internal sealed class SequenceTiffShapeParameter : ShapeParameterBase
         set => timelineAnchorFrame = value;
     }
 
+    // ユーザーが最後に指定した再生開始位置です。分割では進まないため、ループ開始に使います。
     [Browsable(false)]
     public int LoopOriginFrame
     {
