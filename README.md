@@ -42,8 +42,8 @@
 ## 動作要件
 
 - OS: Windows 10 / 11 64-bit
-- ゆっくりMovieMaker4 （最新版を推奨）
-- ランタイム: .NET 10.0
+- ゆっくりMovieMaker4 （v4.56.1.0 と v4.58.0.0 で動作確認済み、最新版を推奨）
+- ランタイム: 追加のインストールは不要（YMM4 に同梱の .NET で動きます。.NET 10 で動く版と .NET 11 で動く版のどちらの YMM4 でも使えます）
 
 ## 対応言語
 
@@ -61,7 +61,22 @@
 必要なもの:
 
 - .NET 10 SDK
-- YukkuriMovieMaker4 v4.56.1.0（動作確認に使用。最新版推奨）
+- .NET 10 で動く版の YukkuriMovieMaker4（v4.56.1.0 など）
+
+`YMM4DirPath` には、.NET 10 で動く版の YMM4 のフォルダーを指定してください。.NET 11 で動く版（v4.58.0.0 など）を指定すると、プラグインが .NET 10 向けのため、次のエラーでビルドに失敗します。
+
+```text
+error CS1705: アセンブリ 'YukkuriMovieMaker.Plugin' (...) は、参照されているアセンブリ 'System.Runtime' (ID 'System.Runtime, Version=10.0.0.0, ...') より新しいバージョンを含む 'System.Runtime, Version=11.0.0.0, ...' を使用します
+```
+
+YMM4 がどちらの .NET で動く版かは、YMM4 のフォルダーにある `YukkuriMovieMaker.runtimeconfig.json` の `"tfm"` で確かめられます（`net10.0` なら .NET 10、`net11.0` なら .NET 11）。.NET 10 で動く版は [YMM4 の GitHub リリース](https://github.com/manju-summoner/YukkuriMovieMaker4/releases)からダウンロードできます。次のコマンドで、ビルドに必要な DLL だけを v4.56.1.0 Lite から取り出すこともできます（約500MBのダウンロードが必要です）。
+
+```powershell
+.\scripts\get-ymm4-references.ps1 -Destination ymm4
+dotnet build -c Release -p:YMM4DirPath="$PWD\ymm4\"
+```
+
+こうしてビルドした DLL は、.NET 11 で動く版の YMM4 でもそのまま使えます。
 
 `Directory.Build.props.example` を `Directory.Build.props` という名前でコピーし、`YMM4DirPath`を設定してからビルドします。
 

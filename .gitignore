@@ -25,3 +25,4 @@ Directory.Build.props
 *.ymme
 .DS_Store
 Thumbs.db
+ymm4/
